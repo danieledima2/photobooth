@@ -169,7 +169,9 @@ public class LocalServer {
         String p = req.path;
 
         if (p.equals("/api/status")) {
-            sendJson(out, camera.status());
+            JSONObject st = camera.status();
+            st.put("version", appVersion());
+            sendJson(out, st);
 
         } else if (p.equals("/api/connect")) {
             sendJson(out, camera.connect());
@@ -257,6 +259,14 @@ public class LocalServer {
     }
 
     // ---------------------------------------------------------------- salvataggio foto
+
+    private String appVersion() {
+        try {
+            return context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
 
     private String folderLabel(String uri) {
         try {
