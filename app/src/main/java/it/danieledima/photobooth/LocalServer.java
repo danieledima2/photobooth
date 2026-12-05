@@ -6,6 +6,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.util.Log;
 
@@ -40,21 +41,25 @@ public class LocalServer {
     private static final String TAG = "LocalServer";
     public static final int PORT = 8765;
 
-    public interface ExitHandler {
-        void onExit();
+    public interface Host {
+        void exit();
+
+        void pickFolder();
     }
 
     private final Context context;
     private final SonyCamera camera;
-    private final ExitHandler exitHandler;
+    private final Host host;
+    private final Uploader uploader;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private ServerSocket server;
     private volatile boolean running;
 
-    public LocalServer(Context context, SonyCamera camera, ExitHandler exitHandler) {
+    public LocalServer(Context context, SonyCamera camera, Uploader uploader, Host host) {
         this.context = context.getApplicationContext();
         this.camera = camera;
-        this.exitHandler = exitHandler;
+        this.uploader = uploader;
+        this.host = host;
     }
 
     public void start() throws IOException {
@@ -192,10 +197,40 @@ public class LocalServer {
             JSONObject o = new JSONObject();
             o.put("ok", true);
             o.put("name", name);
+            String id = req.query.get("id");
+            if (id != null && !id.isEmpty()) {
+                uploader.enqueue(id, req.body);
+                o.put("queued", true);
+            }
             sendJson(out, o);
 
+        } else if (p.equals("/api/config")) {
+            if (req.method.equals("POST")) {
+                uploader.setConfig(new JSONObject(new String(req.body, StandardCharsets.UTF_8)));
+            }
+            sendJson(out, uploader.status());
+
+        } else if (p.equals("/api/queue")) {
+            if (req.method.equals("POST")) uploader.kick();
+            sendJson(out, uploader.status());
+
+        } else if (p.equals("/api/folder")) {
+            if (req.method.equals("DELETE")) {
+                uploader.prefs().edit().remove("folder").apply();
+            }
+            JSONObject o = new JSONObject();
+            String f = uploader.prefs().getString("folder", "");
+            o.put("custom", !f.isEmpty());
+            o.put("name", f.isEmpty() ? "Galleria → Pictures/Photobooth" : folderLabel(f));
+            sendJson(out, o);
+
+        } else if (p.equals("/api/pickfolder")) {
+            if (host != null) host.pickFolder();
+            sendJson(out, new JSONObject().put("ok", true));
+
         } else if (p.equals("/api/frame")) {
-            String type = "strip".equals(req.query.get("type")) ? "strip" : "single";
+            String q = req.query.get("type");
+            String type = "strip".equals(q) ? "strip" : "logo".equals(q) ? "logo" : "single";
             File f = new File(context.getFilesDir(), "cornice-" + type + ".png");
             if (req.method.equals("POST")) {
                 try (FileOutputStream fos = new FileOutputStream(f)) {
@@ -214,7 +249,7 @@ public class LocalServer {
 
         } else if (p.equals("/api/exit")) {
             sendJson(out, new JSONObject().put("ok", true));
-            if (exitHandler != null) exitHandler.onExit();
+            if (host != null) host.exit();
 
         } else {
             serveAsset(p, out);
@@ -223,8 +258,38 @@ public class LocalServer {
 
     // ---------------------------------------------------------------- salvataggio foto
 
+    private String folderLabel(String uri) {
+        try {
+            String doc = DocumentsContract.getTreeDocumentId(Uri.parse(uri));
+            int c = doc.indexOf(':');
+            String vol = c > 0 ? doc.substring(0, c) : "";
+            String path = c >= 0 ? doc.substring(c + 1) : doc;
+            String where = "primary".equals(vol) ? "Memoria interna" : "Scheda SD";
+            return path.isEmpty() ? where : where + " → " + path;
+        } catch (Exception e) {
+            return "Cartella scelta";
+        }
+    }
+
     private String savePhoto(byte[] jpeg) throws IOException {
         String name = "Photobooth_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ITALY).format(new Date()) + ".jpg";
+        String folder = uploader.prefs().getString("folder", "");
+        if (!folder.isEmpty()) {
+            try {
+                ContentResolver cr = context.getContentResolver();
+                Uri tree = Uri.parse(folder);
+                Uri dir = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+                Uri file = DocumentsContract.createDocument(cr, dir, "image/jpeg", name);
+                if (file == null) throw new IOException("cartella non scrivibile");
+                try (OutputStream os = cr.openOutputStream(file)) {
+                    if (os == null) throw new IOException("cartella non scrivibile");
+                    os.write(jpeg);
+                }
+                return name;
+            } catch (Exception e) {
+                Log.w(TAG, "cartella scelta non disponibile, salvo in galleria", e);
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver cr = context.getContentResolver();
             ContentValues v = new ContentValues();

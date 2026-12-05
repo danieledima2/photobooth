@@ -20,10 +20,12 @@ import android.webkit.WebViewClient;
 
 public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
+    private static final int REQ_FOLDER = 1002;
 
     private WebView web;
     private SonyCamera camera;
     private LocalServer server;
+    private Uploader uploader;
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
@@ -34,7 +36,28 @@ public class MainActivity extends Activity {
         w.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
         camera = new SonyCamera(this);
-        server = new LocalServer(this, camera, () -> runOnUiThread(this::finishAndRemoveTask));
+        uploader = new Uploader(this);
+        server = new LocalServer(this, camera, uploader, new LocalServer.Host() {
+            @Override
+            public void exit() {
+                runOnUiThread(MainActivity.this::finishAndRemoveTask);
+            }
+
+            @Override
+            public void pickFolder() {
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                    try {
+                        startActivityForResult(i, REQ_FOLDER);
+                    } catch (Exception e) {
+                        Log.w("Photobooth", "picker", e);
+                    }
+                });
+            }
+        });
         try {
             server.start();
         } catch (Exception e) {
@@ -78,6 +101,20 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FOLDER) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(tree,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    uploader.prefs().edit().putString("folder", tree.toString()).apply();
+                } catch (Exception e) {
+                    Log.w("Photobooth", "permesso cartella", e);
+                }
+            }
+            web.evaluateJavascript("window.onFolderChosen && window.onFolderChosen()", null);
+            return;
+        }
         if (requestCode == REQ_FILE) {
             if (fileCallback != null) {
                 Uri[] result = null;
