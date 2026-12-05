@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Photobooth</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Anteprima dal vivo (sempre sotto a tutto) -->
+<div id="liveWrap">
+  <img id="live" alt="">
+  <div id="liveEmpty">
+    <div class="spinner"></div>
+    <p id="liveEmptyText">Collego la fotocamera…</p>
+  </div>
+</div>
+
+<!-- Angolo segreto per le impostazioni (tieni premuto 3 secondi) -->
+<div id="secret"></div>
+
+<!-- Schermata iniziale -->
+<section id="home" class="screen active">
+  <header class="home-top">
+    <h1 id="homeTitle">Photobooth</h1>
+    <p id="homeSubtitle"></p>
+  </header>
+  <div class="home-bottom">
+    <p class="hint">Scegli e mettiti in posa!</p>
+    <div class="choices">
+      <button class="choice" data-mode="single">
+        <span class="ico ico-single" aria-hidden="true"></span>
+        <span class="label">Foto singola</span>
+      </button>
+      <button class="choice" data-mode="strip">
+        <span class="ico ico-strip" aria-hidden="true"></span>
+        <span class="label" id="stripLabel">Striscia da 3</span>
+      </button>
+    </div>
+  </div>
+  <div id="camStatus" class="chip">…</div>
+</section>
+
+<!-- Conto alla rovescia -->
+<section id="countdown" class="screen">
+  <p id="shotInfo"></p>
+  <div id="count">3</div>
+  <p class="smile">Sorridete!</p>
+</section>
+
+<!-- Anteprima tra uno scatto e l'altro -->
+<section id="between" class="screen">
+  <img id="betweenImg" alt="">
+  <p id="betweenText">Bellissima! Pronti per la prossima…</p>
+</section>
+
+<!-- Elaborazione -->
+<section id="busy" class="screen">
+  <div class="spinner big"></div>
+  <p id="busyText">Sviluppo la foto…</p>
+</section>
+
+<!-- Risultato -->
+<section id="result" class="screen">
+  <div class="result-photo"><img id="resultImg" alt="La tua foto"></div>
+  <div class="result-side">
+    <h2>Eccola!</h2>
+    <p class="saved" id="savedText">Salvata sul tablet</p>
+    <button class="btn primary" id="againBtn">Un'altra!</button>
+    <button class="btn" id="doneBtn">Fine</button>
+    <div class="autoback"><div id="autobackBar"></div></div>
+  </div>
+</section>
+
+<!-- Flash -->
+<div id="flash"></div>
+
+<!-- Messaggi -->
+<div id="toast"></div>
+
+<!-- PIN per le impostazioni -->
+<section id="pinScreen" class="screen overlay">
+  <div class="pin-box">
+    <h2>Codice impostazioni</h2>
+    <div id="pinDots"></div>
+    <div class="keypad" id="keypad"></div>
+    <button class="btn" id="pinCancel">Annulla</button>
+  </div>
+</section>
+
+<!-- Impostazioni -->
+<section id="settings" class="screen overlay">
+  <div class="settings-panel">
+    <div class="settings-head">
+      <h2>Impostazioni</h2>
+      <button class="btn primary" id="closeSettings">Fatto</button>
+    </div>
+
+    <div class="settings-body">
+      <h3>Fotocamera</h3>
+      <div class="row">
+        <div>
+          <strong id="setCamState">—</strong>
+          <small id="setCamDetail"></small>
+        </div>
+        <button class="btn" id="reconnectBtn">Ricollega</button>
+      </div>
+
+      <h3>Testi</h3>
+      <label>Titolo<input type="text" id="sTitle" maxlength="40"></label>
+      <label>Sottotitolo (es. nome e data dell'evento)<input type="text" id="sSubtitle" maxlength="60"></label>
+
+      <h3>Scatto</h3>
+      <label>Conto alla rovescia
+        <select id="sCountdown">
+          <option value="3">3 secondi</option>
+          <option value="5">5 secondi</option>
+          <option value="10">10 secondi</option>
+        </select>
+      </label>
+      <label>Foto nella striscia
+        <select id="sStripCount">
+          <option value="3">3 foto</option>
+          <option value="4">4 foto</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="sMirror"> Anteprima a specchio (più naturale per chi si guarda)</label>
+      <label class="check"><input type="checkbox" id="sSound"> Suoni del conto alla rovescia</label>
+      <label>Colore principale<input type="color" id="sAccent"></label>
+      <label>Torna all'inizio dopo
+        <select id="sAutoReturn">
+          <option value="15">15 secondi</option>
+          <option value="30">30 secondi</option>
+          <option value="60">1 minuto</option>
+        </select>
+      </label>
+
+      <h3>Cornici <small>(PNG con la parte trasparente dove va la foto)</small></h3>
+      <div class="frames">
+        <div class="frame-card">
+          <div class="frame-prev" id="prevSingle"><span>Nessuna cornice</span></div>
+          <strong>Foto singola</strong>
+          <small>Misura consigliata 1800 × 1200 (orizzontale)</small>
+          <div class="frame-btns">
+            <label class="btn">Scegli…<input type="file" accept="image/*" data-frame="single" hidden></label>
+            <button class="btn" data-remove="single">Togli</button>
+          </div>
+        </div>
+        <div class="frame-card">
+          <div class="frame-prev tall" id="prevStrip"><span>Nessuna cornice</span></div>
+          <strong>Striscia</strong>
+          <small id="stripSizeInfo">Misura 1200 × 2701</small>
+          <div class="frame-btns">
+            <label class="btn">Scegli…<input type="file" accept="image/*" data-frame="strip" hidden></label>
+            <button class="btn" data-remove="strip">Togli</button>
+          </div>
+        </div>
+      </div>
+
+      <h3>Sicurezza</h3>
+      <label>Codice per aprire le impostazioni (vuoto = nessun codice)<input type="text" inputmode="numeric" id="sPin" maxlength="6" pattern="[0-9]*"></label>
+
+      <h3>Prova</h3>
+      <div class="row">
+        <span>Fai una foto di prova senza conto alla rovescia</span>
+        <button class="btn" id="testShot">Scatta prova</button>
+      </div>
+
+      <div class="row danger">
+        <span>Chiudi l'app Photobooth</span>
+        <button class="btn" id="exitBtn">Esci</button>
+      </div>
+      <p class="version">Photobooth 1.0 · Sony A7II via Wi-Fi</p>
+    </div>
+  </div>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>
