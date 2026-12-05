@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
 import android.util.Log;
 
@@ -48,15 +49,69 @@ public class SonyCamera {
     private Thread liveThread;
     private volatile int liveGen = 0;
     private int requestId = 1;
+    private volatile Network keptWifi = null;
 
     public SonyCamera(Context context) {
         this.context = context.getApplicationContext();
+        keepWifiAlive();
+    }
+
+    /**
+     * Chiede ad Android di NON scollegare il Wi-Fi della fotocamera anche se non ha internet
+     * (succede quando c'e' un'altra connessione con internet, es. saponetta via cavo).
+     */
+    private void keepWifiAlive() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+            cm.requestNetwork(req, new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    keptWifi = network;
+                }
+
+                @Override
+                public void onLost(Network network) {
+                    if (network.equals(keptWifi)) keptWifi = null;
+                }
+            });
+        } catch (Exception e) {
+            Log.w(TAG, "keepWifiAlive", e);
+        }
+    }
+
+    /** Descrive le connessioni che il tablet vede (per le impostazioni). */
+    public String describeNetworks() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null) continue;
+                String name = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi"
+                        : c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? "Cavo USB/Ethernet"
+                        : c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ? "SIM"
+                        : c.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) ? "Bluetooth"
+                        : c.hasTransport(NetworkCapabilities.TRANSPORT_USB) ? "Cavo USB"
+                        : "Altra rete";
+                boolean net = c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+                if (sb.length() > 0) sb.append(" \u00b7 ");
+                sb.append(name).append(net ? " (con internet)" : " (senza internet)");
+            }
+        } catch (Exception ignored) {
+        }
+        return sb.length() == 0 ? "Nessuna connessione" : sb.toString();
     }
 
     // ---------------------------------------------------------------- rete
 
     /** Restituisce la rete Wi-Fi (quella della fotocamera), anche se senza internet. */
     public Network wifiNetwork() {
+        Network kept = keptWifi;
+        if (kept != null) return kept;
         try {
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             for (Network n : cm.getAllNetworks()) {
@@ -90,6 +145,7 @@ public class SonyCamera {
             o.put("wifi", wifiNetwork() != null);
             o.put("frames", frameCount);
             o.put("error", lastError);
+            o.put("networks", describeNetworks());
         } catch (Exception ignored) {
         }
         return o;
