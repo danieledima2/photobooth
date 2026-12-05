@@ -1,0 +1,46 @@
+name: Crea APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Compila l'app
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rinomina il file
+        run: cp app/build/outputs/apk/debug/app-debug.apk Photobooth.apk
+
+      - name: Pubblica come "ultima versione"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete ultima --yes --cleanup-tag || true
+          gh release create ultima Photobooth.apk \
+            --target "${{ github.sha }}" \
+            --title "Photobooth - ultima versione" \
+            --notes "Scarica Photobooth.apk sul tablet e installalo."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Photobooth-APK
+          path: Photobooth.apk
