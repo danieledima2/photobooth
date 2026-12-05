@@ -2,6 +2,9 @@ plugins {
     id 'com.android.application'
 }
 
+// Il numero di versione cresce da solo a ogni compilazione su GitHub
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+
 android {
     namespace 'it.danieledima.photobooth'
     compileSdk 34
@@ -10,10 +13,25 @@ android {
         applicationId 'it.danieledima.photobooth'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode buildNumber
+        versionName "1.${buildNumber}"
     }
 
+    // Chiave di firma sempre uguale: ogni nuova versione si installa sopra la vecchia
+    signingConfigs {
+        fissa {
+            storeFile file('photobooth.keystore')
+            storePassword 'photobooth'
+            keyAlias 'photobooth'
+            keyPassword 'photobooth'
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.fissa
+        }
+    }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
