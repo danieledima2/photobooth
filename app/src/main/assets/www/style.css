@@ -235,3 +235,4 @@ body.mirror #live { transform: scaleX(-1); }
 }
 
 .qr-box .expiry { display: block; margin-top: 6px; color: #b00020; font-weight: 600; font-size: 13px; line-height: 1.3; }
+#setCamDetail { white-space: pre-line; }

@@ -134,7 +134,7 @@ function renderStatus() {
   $('camStatus').textContent = text;
   $('camStatus').className = 'chip ' + cls;
   $('setCamState').textContent = text;
-  $('setCamDetail').textContent = cam.error || cam.endpoint || '';
+  $('setCamDetail').textContent = (cam.error || cam.endpoint || '') + (cam.networks ? '\nConnessioni: ' + cam.networks : '');
   document.querySelectorAll('.choice').forEach((b) => b.classList.toggle('disabled', !cam.connected));
   if (!liveOn) {
     $('liveEmptyText').textContent = cls === 'err'
