@@ -134,6 +134,7 @@ function renderStatus() {
   $('camStatus').textContent = text;
   $('camStatus').className = 'chip ' + cls;
   $('setCamState').textContent = text;
+  if (cam.version) $('appVersion').textContent = `Photobooth versione ${cam.version} · Sony A7II via Wi-Fi`;
   $('setCamDetail').textContent = (cam.error || cam.endpoint || '') + (cam.networks ? '\nConnessioni: ' + cam.networks : '');
   document.querySelectorAll('.choice').forEach((b) => b.classList.toggle('disabled', !cam.connected));
   if (!liveOn) {
