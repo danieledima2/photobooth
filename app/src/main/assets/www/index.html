@@ -23,21 +23,13 @@
 <!-- Schermata iniziale -->
 <section id="home" class="screen active">
   <header class="home-top">
+    <img id="homeLogo" alt="" hidden>
     <h1 id="homeTitle">Photobooth</h1>
     <p id="homeSubtitle"></p>
   </header>
   <div class="home-bottom">
     <p class="hint">Scegli e mettiti in posa!</p>
-    <div class="choices">
-      <button class="choice" data-mode="single">
-        <span class="ico ico-single" aria-hidden="true"></span>
-        <span class="label">Foto singola</span>
-      </button>
-      <button class="choice" data-mode="strip">
-        <span class="ico ico-strip" aria-hidden="true"></span>
-        <span class="label" id="stripLabel">Striscia da 3</span>
-      </button>
-    </div>
+    <div class="choices" id="choices"></div>
   </div>
   <div id="camStatus" class="chip">…</div>
 </section>
@@ -67,6 +59,13 @@
   <div class="result-side">
     <h2>Eccola!</h2>
     <p class="saved" id="savedText">Salvata sul tablet</p>
+    <div class="qr-box" id="qrBox" hidden>
+      <canvas id="qrCanvas" width="200" height="200"></canvas>
+      <div>
+        <strong>Inquadra per scaricarla</strong>
+        <small id="qrNote">Sarà disponibile dopo l'evento</small>
+      </div>
+    </div>
     <button class="btn primary" id="againBtn">Un'altra!</button>
     <button class="btn" id="doneBtn">Fine</button>
     <div class="autoback"><div id="autobackBar"></div></div>
@@ -111,7 +110,54 @@
       <label>Titolo<input type="text" id="sTitle" maxlength="40"></label>
       <label>Sottotitolo (es. nome e data dell'evento)<input type="text" id="sSubtitle" maxlength="60"></label>
 
+      <h3>Logo</h3>
+      <div class="logo-row">
+        <div class="frame-prev small" id="prevLogo"><span>Nessun logo</span></div>
+        <div class="frame-btns col">
+          <label class="btn">Carica logo…<input type="file" accept="image/*" data-frame="logo" hidden></label>
+          <button class="btn" data-remove="logo">Togli</button>
+        </div>
+      </div>
+      <label>Posizione del logo sulla foto
+        <select id="sLogoPos">
+          <option value="br">In basso a destra</option>
+          <option value="bl">In basso a sinistra</option>
+          <option value="tr">In alto a destra</option>
+          <option value="tl">In alto a sinistra</option>
+          <option value="footer">Nella fascia in basso (al posto del titolo)</option>
+        </select>
+      </label>
+      <label>Grandezza del logo
+        <select id="sLogoSize">
+          <option value="12">Piccolo</option>
+          <option value="20">Medio</option>
+          <option value="30">Grande</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="sLogoHome"> Mostra il logo anche sulla schermata iniziale</label>
+
+      <h3>Cornice</h3>
+      <label>Spessore
+        <select id="sBorder">
+          <option value="none">Nessuna cornice</option>
+          <option value="thin">Sottile</option>
+          <option value="medium">Media</option>
+          <option value="thick">Spessa</option>
+        </select>
+      </label>
+      <label>Colore della cornice<input type="color" id="sBorderColor"></label>
+      <label class="check"><input type="checkbox" id="sPolaroid"> Fascia in basso con titolo e data (stile polaroid)</label>
+      <div class="swatches" id="swatches"></div>
+
       <h3>Scatto</h3>
+      <label>Striscia di foto
+        <select id="sStripMode">
+          <option value="3">Striscia da 3 foto</option>
+          <option value="4">Striscia da 4 foto</option>
+          <option value="choose">Gli ospiti scelgono tra 3 e 4</option>
+          <option value="off">Niente striscia, solo foto singola</option>
+        </select>
+      </label>
       <label>Conto alla rovescia
         <select id="sCountdown">
           <option value="3">3 secondi</option>
@@ -119,15 +165,9 @@
           <option value="10">10 secondi</option>
         </select>
       </label>
-      <label>Foto nella striscia
-        <select id="sStripCount">
-          <option value="3">3 foto</option>
-          <option value="4">4 foto</option>
-        </select>
-      </label>
       <label class="check"><input type="checkbox" id="sMirror"> Anteprima a specchio (più naturale per chi si guarda)</label>
       <label class="check"><input type="checkbox" id="sSound"> Suoni del conto alla rovescia</label>
-      <label>Colore principale<input type="color" id="sAccent"></label>
+      <label>Colore dei pulsanti<input type="color" id="sAccent"></label>
       <label>Torna all'inizio dopo
         <select id="sAutoReturn">
           <option value="15">15 secondi</option>
@@ -136,21 +176,54 @@
         </select>
       </label>
 
-      <h3>Cornici <small>(PNG con la parte trasparente dove va la foto)</small></h3>
+      <h3>Dove salvare le foto</h3>
+      <div class="row">
+        <div>
+          <strong id="folderName">—</strong>
+          <small>Le foto finite vengono salvate qui</small>
+        </div>
+        <div class="frame-btns col">
+          <button class="btn" id="pickFolder">Scegli cartella…</button>
+          <button class="btn" id="resetFolder">Galleria</button>
+        </div>
+      </div>
+
+      <h3>QR code per scaricare le foto</h3>
+      <label class="check"><input type="checkbox" id="sQr"> Mostra il QR code dopo ogni foto</label>
+      <div class="row">
+        <div>
+          <strong id="queueState">—</strong>
+          <small id="queueDetail"></small>
+        </div>
+        <button class="btn" id="uploadNow">Carica ora</button>
+      </div>
+      <label>Chiave GitHub (token)
+        <div class="inline">
+          <input type="password" id="sToken" placeholder="github_pat_…" autocomplete="off">
+          <button class="btn" id="saveToken">Salva</button>
+        </div>
+      </label>
+      <details>
+        <summary>Avanzate</summary>
+        <label>Repository delle foto<input type="text" id="sRepo"></label>
+        <label>Indirizzo della pagina di download<input type="text" id="sViewer"></label>
+      </details>
+
+      <h3>Cornici personalizzate PNG <small>(facoltative: se le carichi sostituiscono la cornice sopra)</small></h3>
       <div class="frames">
         <div class="frame-card">
-          <div class="frame-prev" id="prevSingle"><span>Nessuna cornice</span></div>
+          <div class="frame-prev" id="prevSingle"><span>Nessuna</span></div>
           <strong>Foto singola</strong>
-          <small>Misura consigliata 1800 × 1200 (orizzontale)</small>
+          <small>Misura consigliata 1800 × 1200</small>
           <div class="frame-btns">
             <label class="btn">Scegli…<input type="file" accept="image/*" data-frame="single" hidden></label>
             <button class="btn" data-remove="single">Togli</button>
           </div>
         </div>
         <div class="frame-card">
-          <div class="frame-prev tall" id="prevStrip"><span>Nessuna cornice</span></div>
+          <div class="frame-prev tall" id="prevStrip"><span>Nessuna</span></div>
           <strong>Striscia</strong>
-          <small id="stripSizeInfo">Misura 1200 × 2701</small>
+          <small>3 foto: 1200 × 2701 · 4 foto: 1200 × 3488</small>
           <div class="frame-btns">
             <label class="btn">Scegli…<input type="file" accept="image/*" data-frame="strip" hidden></label>
             <button class="btn" data-remove="strip">Togli</button>
@@ -159,7 +232,7 @@
       </div>
 
       <h3>Sicurezza</h3>
-      <label>Codice per aprire le impostazioni (vuoto = nessun codice)<input type="text" inputmode="numeric" id="sPin" maxlength="6" pattern="[0-9]*"></label>
+      <label>Codice per aprire le impostazioni (vuoto = nessun codice)<input type="text" inputmode="numeric" id="sPin" maxlength="6"></label>
 
       <h3>Prova</h3>
       <div class="row">
@@ -171,11 +244,12 @@
         <span>Chiudi l'app Photobooth</span>
         <button class="btn" id="exitBtn">Esci</button>
       </div>
-      <p class="version">Photobooth 1.0 · Sony A7II via Wi-Fi</p>
+      <p class="version">Photobooth · Sony A7II via Wi-Fi</p>
     </div>
   </div>
 </section>
 
+<script src="qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -6,18 +6,27 @@ const DEFAULTS = {
   title: 'Photobooth',
   subtitle: '',
   countdown: 3,
-  stripCount: 3,
+  stripMode: '3',          // '3' | '4' | 'choose' | 'off'
   mirror: true,
   sound: true,
   accent: '#ff4757',
   autoReturn: 30,
-  pin: ''
+  pin: '',
+  logoPos: 'br',           // br | bl | tr | tl | footer
+  logoSize: 20,            // % della larghezza della foto
+  logoHome: true,
+  border: 'thin',          // none | thin | medium | thick
+  borderColor: '#ffffff',
+  polaroid: true,
+  qr: false
 };
 let S = loadSettings();
 
 function loadSettings() {
   try {
-    return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('pb-settings') || '{}'));
+    const s = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('pb-settings') || '{}'));
+    if (s.stripCount && !s.stripMode) s.stripMode = String(s.stripCount); // versione precedente
+    return s;
   } catch (e) {
     return Object.assign({}, DEFAULTS);
   }
@@ -27,9 +36,10 @@ function saveSettings() {
   applySettings();
 }
 
-// Misure della striscia (in pixel)
-const STRIP = { W: 1200, M: 40, PH: 747, FOOT: 300 };
-function stripHeight(n) { return STRIP.M + n * (STRIP.PH + STRIP.M) + STRIP.FOOT; }
+const BORDER = { none: 0, thin: 0.02, medium: 0.04, thick: 0.07 };
+const STRIP_MARGIN = { none: 12, thin: 24, medium: 40, thick: 70 };
+const STRIP = { W: 1200, PH: 747, FOOT: 300 };
+const SWATCHES = ['#ffffff', '#111111', '#f4e9d8', '#e30613', '#ff4757', '#1e3a8a', '#0f766e', '#d4af37', '#f9a8d4'];
 
 // ------------------------------------------------------------ utilita'
 const $ = (id) => document.getElementById(id);
@@ -47,7 +57,6 @@ function toast(msg, ms = 3500) {
   toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// Suoni semplici generati al volo (niente file esterni)
 let audioCtx;
 function beep(freq = 880, dur = 0.12, vol = 0.25) {
   if (!S.sound) return;
@@ -56,7 +65,6 @@ function beep(freq = 880, dur = 0.12, vol = 0.25) {
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.frequency.value = freq;
-    o.type = 'sine';
     g.gain.setValueAtTime(vol, audioCtx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     o.connect(g).connect(audioCtx.destination);
@@ -74,14 +82,27 @@ function loadImage(src) {
   });
 }
 
+function randomId(n = 14) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const v = new Uint32Array(n);
+  crypto.getRandomValues(v);
+  return Array.from(v, (x) => chars[x % chars.length]).join('');
+}
+
+// colore del testo leggibile sopra uno sfondo
+function textColorFor(hex) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.substr(0, 2), 16), g = parseInt(h.substr(2, 2), 16), b = parseInt(h.substr(4, 2), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#222222' : '#ffffff';
+}
+
 // ------------------------------------------------------------ fotocamera
 let cam = { connected: false, connecting: false, liveview: false, wifi: false, error: '' };
 let connectRunning = false;
 
 async function refreshStatus() {
   try {
-    const r = await fetch('/api/status');
-    cam = await r.json();
+    cam = await (await fetch('/api/status')).json();
   } catch (e) {
     cam = { connected: false, error: 'App non pronta' };
   }
@@ -92,11 +113,9 @@ async function refreshStatus() {
 async function connectCamera() {
   if (connectRunning) return;
   connectRunning = true;
-  cam.connecting = true;
   renderStatus();
   try {
-    const r = await fetch('/api/connect', { method: 'POST' });
-    cam = await r.json();
+    cam = await (await fetch('/api/connect', { method: 'POST' })).json();
   } catch (e) {
     cam = { connected: false, error: 'Errore di collegamento' };
   }
@@ -105,22 +124,17 @@ async function connectCamera() {
 }
 
 function renderStatus() {
-  const chip = $('camStatus');
   let text, cls;
   if (cam.connected && cam.liveview) { text = 'Fotocamera pronta'; cls = 'ok'; }
   else if (cam.connected) { text = 'Fotocamera collegata'; cls = 'ok'; }
   else if (cam.connecting || connectRunning) { text = 'Collego la fotocamera…'; cls = 'wait'; }
   else if (!cam.wifi) { text = 'Wi-Fi della fotocamera non collegato'; cls = 'err'; }
   else { text = 'Fotocamera non trovata'; cls = 'err'; }
-  chip.textContent = text;
-  chip.className = 'chip ' + cls;
-
+  $('camStatus').textContent = text;
+  $('camStatus').className = 'chip ' + cls;
   $('setCamState').textContent = text;
   $('setCamDetail').textContent = cam.error || cam.endpoint || '';
-
-  const ready = !!cam.connected;
-  document.querySelectorAll('.choice').forEach((b) => b.classList.toggle('disabled', !ready));
-
+  document.querySelectorAll('.choice').forEach((b) => b.classList.toggle('disabled', !cam.connected));
   if (!liveOn) {
     $('liveEmptyText').textContent = cls === 'err'
       ? (cam.error || text) + '\nApri “Controllo remoto intell. incorporato” sulla macchina e collega il tablet al suo Wi-Fi.'
@@ -128,7 +142,6 @@ function renderStatus() {
   }
 }
 
-// Ricollega da solo se la fotocamera si perde
 async function watchdog() {
   for (;;) {
     await refreshStatus();
@@ -147,8 +160,7 @@ async function liveLoop() {
     try {
       const r = await fetch('/api/live.jpg?t=' + Date.now());
       if (r.status === 200) {
-        const blob = await r.blob();
-        const url = URL.createObjectURL(blob);
+        const url = URL.createObjectURL(await r.blob());
         await new Promise((res) => { img.onload = res; img.onerror = res; img.src = url; });
         if (lastUrl) URL.revokeObjectURL(lastUrl);
         lastUrl = url;
@@ -183,8 +195,7 @@ async function shootOne() {
     try { msg = (await r.json()).error || msg; } catch (e) { /* niente */ }
     throw new Error(msg);
   }
-  const blob = await r.blob();
-  return loadImage(URL.createObjectURL(blob));
+  return loadImage(URL.createObjectURL(await r.blob()));
 }
 
 async function countdown(n, info) {
@@ -210,7 +221,7 @@ function flash() {
   beep(1400, 0.25, 0.3);
 }
 
-async function session(mode) {
+async function session(n) {
   if (busy) return;
   if (!cam.connected) {
     toast('La fotocamera non è collegata');
@@ -218,7 +229,6 @@ async function session(mode) {
     return;
   }
   busy = true;
-  const n = mode === 'strip' ? Number(S.stripCount) : 1;
   const shots = [];
   try {
     for (let i = 0; i < n; i++) {
@@ -235,16 +245,18 @@ async function session(mode) {
     }
     show('busy');
     $('busyText').textContent = 'Sviluppo la foto…';
-    const canvas = mode === 'strip' ? await composeStrip(shots) : await composeSingle(shots[0]);
-    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.92));
-    let savedOk = true;
+    const canvas = n > 1 ? await composeStrip(shots) : await composeSingle(shots[0]);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+    const id = S.qr ? randomId() : '';
+    let saved = null;
     try {
-      const r = await fetch('/api/save', { method: 'POST', body: blob });
+      const r = await fetch('/api/save' + (id ? '?id=' + id : ''), { method: 'POST', body: blob });
       if (!r.ok) throw new Error();
+      saved = await r.json();
     } catch (e) {
-      savedOk = false;
+      saved = null;
     }
-    showResult(URL.createObjectURL(blob), savedOk);
+    showResult(URL.createObjectURL(blob), saved, id);
   } catch (e) {
     console.error(e);
     show('home');
@@ -253,71 +265,57 @@ async function session(mode) {
   }
 }
 
+// ------------------------------------------------------------ immagini (cornici e logo)
+const imgCache = {};
+async function getAsset(type, fresh) {
+  if (!fresh && type in imgCache) return imgCache[type];
+  let img = null;
+  try {
+    const r = await fetch('/api/frame?type=' + type + '&t=' + Date.now());
+    if (r.status === 200) img = await loadImage(URL.createObjectURL(await r.blob()));
+  } catch (e) { img = null; }
+  imgCache[type] = img;
+  return img;
+}
+
 // ------------------------------------------------------------ composizione
 function drawCover(ctx, img, x, y, w, h) {
   const r = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / r, sh = h / r;
-  const sx = (img.naturalWidth - sw) / 2, sy = (img.naturalHeight - sh) / 2;
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+  ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
 }
 
-async function getFrame(type) {
-  try {
-    const r = await fetch('/api/frame?type=' + type + '&t=' + Date.now());
-    if (r.status !== 200) return null;
-    return await loadImage(URL.createObjectURL(await r.blob()));
-  } catch (e) {
-    return null;
-  }
+// disegna il logo dentro un riquadro mantenendo le proporzioni
+function drawContain(ctx, img, x, y, w, h) {
+  const r = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+  const dw = img.naturalWidth * r, dh = img.naturalHeight * r;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+function drawLogoCorner(ctx, logo, px, py, pw, ph) {
+  const w = pw * Number(S.logoSize) / 100;
+  const h = w * logo.naturalHeight / logo.naturalWidth;
+  const pad = pw * 0.03;
+  const x = S.logoPos.endsWith('l') ? px + pad : px + pw - pad - w;
+  const y = S.logoPos.startsWith('t') ? py + pad : py + ph - pad - h;
+  ctx.drawImage(logo, x, y, w, h);
 }
 
 function dateText() {
   return new Date().toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-async function composeSingle(photo) {
-  const frame = await getFrame('single');
-  const c = document.createElement('canvas');
-  if (frame) {
-    c.width = frame.naturalWidth;
-    c.height = frame.naturalHeight;
-  } else {
-    c.width = photo.naturalWidth;
-    c.height = photo.naturalHeight;
+function fitText(ctx, text, x, y, maxW, size, weight) {
+  let s = size;
+  ctx.font = `${weight} ${s}px system-ui, sans-serif`;
+  while (ctx.measureText(text).width > maxW && s > 14) {
+    s -= 2;
+    ctx.font = `${weight} ${s}px system-ui, sans-serif`;
   }
-  const ctx = c.getContext('2d');
-  if (frame) {
-    // la foto va nella zona trasparente della cornice
-    const h = findHole(frame);
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, c.width, c.height);
-    drawCover(ctx, photo, h.x, h.y, h.w, h.h);
-  } else {
-    drawCover(ctx, photo, 0, 0, c.width, c.height);
-  }
-  if (frame) {
-    ctx.drawImage(frame, 0, 0, c.width, c.height);
-  } else if (S.title || S.subtitle) {
-    // piccola etichetta in basso se non c'e' una cornice
-    const h = Math.round(c.height * 0.11);
-    const grad = ctx.createLinearGradient(0, c.height - h * 1.8, 0, c.height);
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.65)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, c.height - h * 1.8, c.width, h * 1.8);
-    ctx.fillStyle = '#fff';
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.font = `800 ${Math.round(h * 0.5)}px system-ui, sans-serif`;
-    const pad = Math.round(c.width * 0.035);
-    ctx.fillText(S.title, pad, c.height - h * 0.75);
-    ctx.font = `500 ${Math.round(h * 0.26)}px system-ui, sans-serif`;
-    ctx.fillText(S.subtitle || dateText(), pad, c.height - h * 0.3);
-  }
-  return c;
+  ctx.fillText(text, x, y);
 }
 
-// Trova il rettangolo trasparente della cornice (dove va la foto)
+// Trova il rettangolo trasparente di una cornice PNG (dove va la foto)
 function findHole(frame) {
   const W = frame.naturalWidth, H = frame.naturalHeight;
   const scale = Math.min(1, 300 / Math.max(W, H));
@@ -336,63 +334,139 @@ function findHole(frame) {
       }
     }
   }
-  if (x1 < 0) return { x: 0, y: 0, w: W, h: H }; // cornice senza trasparenza
+  if (x1 < 0) return { x: 0, y: 0, w: W, h: H };
   return { x: x0 / scale, y: y0 / scale, w: (x1 - x0 + 1) / scale, h: (y1 - y0 + 1) / scale };
+}
+
+async function composeSingle(photo) {
+  const frame = await getAsset('single');
+  const logo = await getAsset('logo');
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+
+  // 1) cornice PNG personalizzata
+  if (frame) {
+    c.width = frame.naturalWidth;
+    c.height = frame.naturalHeight;
+    const h = findHole(frame);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    drawCover(ctx, photo, h.x, h.y, h.w, h.h);
+    ctx.drawImage(frame, 0, 0, c.width, c.height);
+    if (logo && S.logoPos !== 'footer') drawLogoCorner(ctx, logo, h.x, h.y, h.w, h.h);
+    return c;
+  }
+
+  // 2) cornice generata (spessore + colore) ed eventuale fascia polaroid
+  const W = photo.naturalWidth, H = photo.naturalHeight;
+  const b = Math.round(W * BORDER[S.border]);
+  const hasFooter = S.polaroid;
+  const foot = hasFooter ? Math.round(H * 0.17) : b;
+  c.width = W + 2 * b;
+  c.height = H + b + foot;
+  ctx.fillStyle = S.borderColor;
+  ctx.fillRect(0, 0, c.width, c.height);
+  drawCover(ctx, photo, b, b, W, H);
+
+  if (hasFooter) {
+    const fy = b + H;
+    const fg = textColorFor(S.borderColor);
+    if (logo && S.logoPos === 'footer') {
+      drawContain(ctx, logo, b, fy + foot * 0.15, W, foot * 0.7);
+    } else {
+      ctx.fillStyle = fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      fitText(ctx, S.title || 'Photobooth', c.width / 2, fy + foot * 0.42, W * 0.9, Math.round(foot * 0.34), 800);
+      ctx.globalAlpha = 0.75;
+      fitText(ctx, S.subtitle || dateText(), c.width / 2, fy + foot * 0.76, W * 0.9, Math.round(foot * 0.17), 500);
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (logo && S.logoPos !== 'footer') drawLogoCorner(ctx, logo, b, b, W, H);
+  return c;
 }
 
 async function composeStrip(photos) {
   const n = photos.length;
-  const frame = await getFrame('strip');
+  const frame = await getAsset('strip');
+  const logo = await getAsset('logo');
+  const M = frame ? 40 : STRIP_MARGIN[S.border];
+  const pw = STRIP.W - 2 * M;
   const c = document.createElement('canvas');
   c.width = STRIP.W;
-  c.height = stripHeight(n);
+  c.height = M + n * (STRIP.PH + M) + STRIP.FOOT;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = frame ? '#ffffff' : S.borderColor;
   ctx.fillRect(0, 0, c.width, c.height);
-  const pw = STRIP.W - 2 * STRIP.M;
-  photos.forEach((p, i) => {
-    drawCover(ctx, p, STRIP.M, STRIP.M + i * (STRIP.PH + STRIP.M), pw, STRIP.PH);
-  });
+  photos.forEach((p, i) => drawCover(ctx, p, M, M + i * (STRIP.PH + M), pw, STRIP.PH));
   if (frame) {
     ctx.drawImage(frame, 0, 0, c.width, c.height);
+    return c;
+  }
+  const top = c.height - STRIP.FOOT;
+  const fg = textColorFor(S.borderColor);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  if (logo) {
+    drawContain(ctx, logo, M, top + 20, pw, STRIP.FOOT * 0.6);
+    ctx.fillStyle = fg;
+    ctx.globalAlpha = 0.75;
+    fitText(ctx, S.subtitle || dateText(), c.width / 2, top + STRIP.FOOT * 0.8, pw, 36, 500);
+    ctx.globalAlpha = 1;
   } else {
-    const top = c.height - STRIP.FOOT;
-    ctx.fillStyle = S.accent;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = '900 96px system-ui, sans-serif';
-    fitText(ctx, S.title || 'Photobooth', c.width / 2, top + STRIP.FOOT * 0.42, c.width - 120, 96, 900);
-    ctx.fillStyle = '#555';
-    ctx.font = '500 40px system-ui, sans-serif';
-    fitText(ctx, S.subtitle || dateText(), c.width / 2, top + STRIP.FOOT * 0.72, c.width - 120, 40, 500);
+    ctx.fillStyle = S.borderColor.toLowerCase() === '#ffffff' ? S.accent : fg;
+    fitText(ctx, S.title || 'Photobooth', c.width / 2, top + STRIP.FOOT * 0.42, pw, 96, 900);
+    ctx.fillStyle = fg;
+    ctx.globalAlpha = 0.75;
+    fitText(ctx, S.subtitle || dateText(), c.width / 2, top + STRIP.FOOT * 0.72, pw, 40, 500);
+    ctx.globalAlpha = 1;
   }
   return c;
 }
 
-function fitText(ctx, text, x, y, maxW, size, weight) {
-  let s = size;
-  ctx.font = `${weight} ${s}px system-ui, sans-serif`;
-  while (ctx.measureText(text).width > maxW && s > 16) {
-    s -= 4;
-    ctx.font = `${weight} ${s}px system-ui, sans-serif`;
+// ------------------------------------------------------------ QR code
+let viewerBase = 'https://danieledima2.github.io/photobooth-foto/';
+function drawQR(canvas, text) {
+  const q = window.makeQR(text);
+  const n = q.getModuleCount();
+  const quiet = 2;
+  const size = canvas.width;
+  const cell = Math.floor(size / (n + quiet * 2));
+  const off = Math.floor((size - cell * n) / 2);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#000';
+  for (let r = 0; r < n; r++) {
+    for (let col = 0; col < n; col++) {
+      if (q.isDark(r, col)) ctx.fillRect(off + col * cell, off + r * cell, cell, cell);
+    }
   }
-  ctx.fillText(text, x, y);
 }
 
 // ------------------------------------------------------------ risultato
 let resultTimer;
-function showResult(url, savedOk) {
+function showResult(url, saved, id) {
   $('resultImg').src = url;
-  $('savedText').textContent = savedOk ? 'Salvata sul tablet' : 'Attenzione: non salvata!';
+  $('savedText').textContent = saved ? 'Salvata sul tablet' : 'Attenzione: non salvata!';
+  $('savedText').classList.toggle('bad', !saved);
+  const showQr = !!(id && saved && saved.queued);
+  $('qrBox').hidden = !showQr;
+  if (showQr) {
+    drawQR($('qrCanvas'), viewerBase + '?f=' + id);
+    $('qrNote').textContent = queueInfo.online ? 'Pronta tra pochi istanti' : 'Sarà disponibile dopo l\'evento';
+  }
   show('result');
   const bar = $('autobackBar');
   bar.style.transition = 'none';
   bar.style.transform = 'scaleX(1)';
   void bar.offsetWidth;
-  bar.style.transition = `transform ${S.autoReturn}s linear`;
+  const secs = showQr ? Math.max(S.autoReturn, 45) : S.autoReturn;
+  bar.style.transition = `transform ${secs}s linear`;
   bar.style.transform = 'scaleX(0)';
   clearTimeout(resultTimer);
-  resultTimer = setTimeout(goHome, S.autoReturn * 1000);
+  resultTimer = setTimeout(goHome, secs * 1000);
   busy = false;
 }
 
@@ -402,43 +476,110 @@ function goHome() {
   show('home');
 }
 
+// ------------------------------------------------------------ schermata iniziale
+function renderChoices() {
+  const box = $('choices');
+  const opts = [{ n: 1, label: 'Foto singola', ico: 'ico-single' }];
+  if (S.stripMode === '3' || S.stripMode === 'choose') opts.push({ n: 3, label: 'Striscia da 3', ico: 'ico-strip' });
+  if (S.stripMode === '4' || S.stripMode === 'choose') opts.push({ n: 4, label: 'Striscia da 4', ico: 'ico-strip4' });
+  box.innerHTML = '';
+  opts.forEach((o) => {
+    const b = document.createElement('button');
+    b.className = 'choice' + (cam.connected ? '' : ' disabled');
+    b.innerHTML = `<span class="ico ${o.ico}" aria-hidden="true"></span><span class="label">${o.label}</span>`;
+    b.addEventListener('click', () => session(o.n));
+    box.appendChild(b);
+  });
+}
+
+async function renderHomeLogo() {
+  const logo = await getAsset('logo');
+  const el = $('homeLogo');
+  if (logo && S.logoHome) {
+    el.src = logo.src;
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
+}
+
 // ------------------------------------------------------------ impostazioni (UI)
 function applySettings() {
   document.documentElement.style.setProperty('--accent', S.accent);
   document.body.classList.toggle('mirror', !!S.mirror);
   $('homeTitle').textContent = S.title;
   $('homeSubtitle').textContent = S.subtitle;
-  $('stripLabel').textContent = 'Striscia da ' + S.stripCount;
-  $('stripSizeInfo').textContent = `Misura ${STRIP.W} × ${stripHeight(Number(S.stripCount))} (verticale)`;
+  renderChoices();
+  renderHomeLogo();
 }
 
 function fillSettingsForm() {
   $('sTitle').value = S.title;
   $('sSubtitle').value = S.subtitle;
   $('sCountdown').value = String(S.countdown);
-  $('sStripCount').value = String(S.stripCount);
+  $('sStripMode').value = String(S.stripMode);
   $('sMirror').checked = !!S.mirror;
   $('sSound').checked = !!S.sound;
   $('sAccent').value = S.accent;
   $('sAutoReturn').value = String(S.autoReturn);
   $('sPin').value = S.pin;
-  refreshFramePreviews();
+  $('sLogoPos').value = S.logoPos;
+  $('sLogoSize').value = String(S.logoSize);
+  $('sLogoHome').checked = !!S.logoHome;
+  $('sBorder').value = S.border;
+  $('sBorderColor').value = S.borderColor;
+  $('sPolaroid').checked = !!S.polaroid;
+  $('sQr').checked = !!S.qr;
+  renderSwatches();
+  refreshPreviews();
+  refreshFolder();
+  refreshQueue();
+}
+
+function renderSwatches() {
+  const box = $('swatches');
+  box.innerHTML = '';
+  SWATCHES.forEach((col) => {
+    const b = document.createElement('button');
+    b.style.background = col;
+    b.className = col.toLowerCase() === S.borderColor.toLowerCase() ? 'on' : '';
+    b.setAttribute('aria-label', 'Colore ' + col);
+    b.addEventListener('click', () => {
+      S.borderColor = col;
+      $('sBorderColor').value = col;
+      saveSettings();
+      renderSwatches();
+    });
+    box.appendChild(b);
+  });
 }
 
 function bindSettings() {
   const bind = (id, key, conv = (v) => v, prop = 'value') => {
-    $(id).addEventListener('change', () => { S[key] = conv($(id)[prop]); saveSettings(); });
-    $(id).addEventListener('input', () => { S[key] = conv($(id)[prop]); saveSettings(); });
+    const h = () => { S[key] = conv($(id)[prop]); saveSettings(); };
+    $(id).addEventListener('change', h);
+    $(id).addEventListener('input', h);
   };
   bind('sTitle', 'title');
   bind('sSubtitle', 'subtitle');
   bind('sCountdown', 'countdown', Number);
-  bind('sStripCount', 'stripCount', Number);
+  bind('sStripMode', 'stripMode');
   bind('sMirror', 'mirror', Boolean, 'checked');
   bind('sSound', 'sound', Boolean, 'checked');
   bind('sAccent', 'accent');
   bind('sAutoReturn', 'autoReturn', Number);
   bind('sPin', 'pin', (v) => v.replace(/\D/g, ''));
+  bind('sLogoPos', 'logoPos');
+  bind('sLogoSize', 'logoSize', Number);
+  bind('sLogoHome', 'logoHome', Boolean, 'checked');
+  bind('sBorder', 'border');
+  bind('sBorderColor', 'borderColor');
+  bind('sPolaroid', 'polaroid', Boolean, 'checked');
+  bind('sQr', 'qr', Boolean, 'checked');
+  $('sBorderColor').addEventListener('change', renderSwatches);
+  $('sQr').addEventListener('change', () => {
+    if (S.qr && !queueInfo.hasToken) toast('Ricordati di inserire la chiave GitHub qui sotto');
+  });
 
   document.querySelectorAll('input[data-frame]').forEach((inp) => {
     inp.addEventListener('change', async () => {
@@ -447,20 +588,49 @@ function bindSettings() {
       try {
         const r = await fetch('/api/frame?type=' + inp.dataset.frame, { method: 'POST', body: f });
         if (!r.ok) throw new Error();
-        toast('Cornice salvata');
+        toast(inp.dataset.frame === 'logo' ? 'Logo salvato' : 'Cornice salvata');
       } catch (e) {
-        toast('Non sono riuscito a salvare la cornice');
+        toast('Non sono riuscito a salvare l\'immagine');
       }
       inp.value = '';
-      refreshFramePreviews();
+      await getAsset(inp.dataset.frame, true);
+      refreshPreviews();
+      renderHomeLogo();
     });
   });
   document.querySelectorAll('[data-remove]').forEach((b) => {
     b.addEventListener('click', async () => {
       await fetch('/api/frame?type=' + b.dataset.remove, { method: 'DELETE' });
-      refreshFramePreviews();
-      toast('Cornice tolta');
+      await getAsset(b.dataset.remove, true);
+      refreshPreviews();
+      renderHomeLogo();
+      toast(b.dataset.remove === 'logo' ? 'Logo tolto' : 'Cornice tolta');
     });
+  });
+
+  $('pickFolder').addEventListener('click', () => fetch('/api/pickfolder', { method: 'POST' }));
+  $('resetFolder').addEventListener('click', async () => {
+    await fetch('/api/folder', { method: 'DELETE' });
+    refreshFolder();
+    toast('Le foto andranno nella Galleria');
+  });
+
+  $('saveToken').addEventListener('click', async () => {
+    const token = $('sToken').value.trim();
+    await saveConfig({ token });
+    $('sToken').value = '';
+    toast(token ? 'Chiave salvata' : 'Chiave cancellata');
+  });
+  $('sRepo').addEventListener('change', () => saveConfig({ repo: $('sRepo').value.trim() }));
+  $('sViewer').addEventListener('change', () => {
+    let v = $('sViewer').value.trim();
+    if (v && !v.endsWith('/')) v += '/';
+    saveConfig({ viewer: v });
+  });
+  $('uploadNow').addEventListener('click', async () => {
+    await fetch('/api/queue', { method: 'POST' });
+    toast('Provo a caricare le foto…');
+    setTimeout(refreshQueue, 3000);
   });
 
   $('closeSettings').addEventListener('click', closeSettings);
@@ -480,20 +650,50 @@ function bindSettings() {
   $('exitBtn').addEventListener('click', () => fetch('/api/exit', { method: 'POST' }));
 }
 
-async function refreshFramePreviews() {
-  for (const [type, id] of [['single', 'prevSingle'], ['strip', 'prevStrip']]) {
+async function refreshPreviews() {
+  for (const [type, id, empty] of [['single', 'prevSingle', 'Nessuna'], ['strip', 'prevStrip', 'Nessuna'], ['logo', 'prevLogo', 'Nessun logo']]) {
     const box = $(id);
-    const img = await getFrame(type);
+    const img = await getAsset(type);
     box.innerHTML = '';
     if (img) {
-      box.appendChild(img);
-      if (type === 'single' && Math.abs(img.naturalWidth / img.naturalHeight - 1.5) > 0.05) {
-        toast('Nota: la cornice singola non è 3:2, la foto verrà ritagliata');
-      }
+      const i = document.createElement('img');
+      i.src = img.src;
+      box.appendChild(i);
     } else {
-      box.innerHTML = '<span>Nessuna cornice</span>';
+      box.innerHTML = `<span>${empty}</span>`;
     }
   }
+}
+
+async function refreshFolder() {
+  try {
+    const f = await (await fetch('/api/folder')).json();
+    $('folderName').textContent = f.name;
+  } catch (e) { /* niente */ }
+}
+window.onFolderChosen = () => { refreshFolder(); toast('Cartella aggiornata'); };
+
+let queueInfo = { pending: 0, hasToken: false, online: false };
+async function refreshQueue() {
+  try {
+    queueInfo = await (await fetch('/api/queue')).json();
+  } catch (e) { return; }
+  if (queueInfo.viewer) viewerBase = queueInfo.viewer;
+  const p = queueInfo.pending;
+  $('queueState').textContent = p === 0 ? 'Tutte le foto sono online' : `${p} foto da caricare`;
+  $('queueDetail').textContent = !queueInfo.hasToken
+    ? 'Manca la chiave GitHub'
+    : queueInfo.uploading ? 'Caricamento in corso…'
+    : queueInfo.lastError || (queueInfo.online ? 'Internet disponibile' : 'In attesa di internet');
+  $('sRepo').value = queueInfo.repo || '';
+  $('sViewer').value = queueInfo.viewer || '';
+  $('sToken').placeholder = queueInfo.hasToken ? 'Chiave già salvata (scrivi per sostituirla)' : 'github_pat_…';
+}
+async function saveConfig(obj) {
+  try {
+    await fetch('/api/config', { method: 'POST', body: JSON.stringify(obj) });
+  } catch (e) { /* niente */ }
+  refreshQueue();
 }
 
 function openSettings() {
@@ -507,25 +707,24 @@ function closeSettings() {
 }
 
 // PIN
-let pinEntry = '';
 function askPin() {
   return new Promise((resolve) => {
-    pinEntry = '';
+    let entry = '';
     const scr = $('pinScreen');
     const dots = $('pinDots');
     const kp = $('keypad');
-    const render = () => { dots.innerHTML = '<i></i>'.repeat(pinEntry.length); };
+    const render = () => { dots.innerHTML = '<i></i>'.repeat(entry.length); };
     kp.innerHTML = '';
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'].forEach((k) => {
       const b = document.createElement('button');
       b.textContent = k;
       if (!k) b.style.visibility = 'hidden';
       b.addEventListener('click', () => {
-        if (k === '⌫') pinEntry = pinEntry.slice(0, -1);
-        else pinEntry += k;
+        if (k === '⌫') entry = entry.slice(0, -1);
+        else entry += k;
         render();
-        if (pinEntry.length >= S.pin.length) {
-          const ok = pinEntry === S.pin;
+        if (entry.length >= S.pin.length) {
+          const ok = entry === S.pin;
           scr.classList.remove('active');
           if (!ok) toast('Codice sbagliato');
           resolve(ok);
@@ -539,7 +738,6 @@ function askPin() {
   });
 }
 
-// Pressione lunga nell'angolo in alto a sinistra
 function bindSecretCorner() {
   const el = $('secret');
   let t;
@@ -560,7 +758,6 @@ function bindSecretCorner() {
   el.addEventListener('mouseleave', stop);
 }
 
-// Tasto Indietro di Android
 window.onBackButton = () => {
   if ($('settings').classList.contains('active')) closeSettings();
   else if ($('pinScreen').classList.contains('active')) $('pinCancel').click();
@@ -572,10 +769,11 @@ function init() {
   applySettings();
   bindSettings();
   bindSecretCorner();
-  document.querySelectorAll('.choice').forEach((b) => b.addEventListener('click', () => session(b.dataset.mode)));
   $('againBtn').addEventListener('click', () => { clearTimeout(resultTimer); show('home'); });
   $('doneBtn').addEventListener('click', goHome);
   liveLoop();
   watchdog();
+  refreshQueue();
+  setInterval(refreshQueue, 15000);
 }
 init();

@@ -194,3 +194,42 @@ body.mirror #live { transform: scaleX(-1); }
 .frame-btns { display: flex; gap: 8px; margin-top: 6px; }
 .frame-btns .btn { flex: 1; padding: 10px; font-size: 16px; margin: 0; }
 .version { color: var(--muted); font-size: 13px; text-align: center; margin-top: 30px; }
+
+/* ------------------------------------------------ novità: logo, QR, cornice */
+#homeLogo { max-height: 18vh; max-width: 40vw; margin-bottom: 14px; filter: drop-shadow(0 4px 20px rgba(0,0,0,.5)); }
+.ico-strip4 {
+  width: 24px; height: 54px; border: 4px solid currentColor; border-radius: 5px;
+  background: linear-gradient(currentColor, currentColor) 0 25%/100% 4px no-repeat,
+              linear-gradient(currentColor, currentColor) 0 50%/100% 4px no-repeat,
+              linear-gradient(currentColor, currentColor) 0 75%/100% 4px no-repeat;
+}
+.choice:nth-child(3) { background: #fff; color: #111; }
+.choices .choice { min-width: 230px; padding: 24px 34px; }
+
+.qr-box { display: flex; align-items: center; gap: 14px; background: #fff; color: #111; border-radius: 18px; padding: 12px; }
+.qr-box[hidden] { display: none; }
+.qr-box canvas { width: 130px; height: 130px; flex: none; image-rendering: pixelated; }
+.qr-box strong { display: block; font-size: 18px; margin-bottom: 4px; }
+.qr-box small { color: #555; font-size: 14px; }
+.saved.bad { color: #ff6b6b; }
+.saved.bad::before { content: "⚠ "; color: #ff6b6b; }
+
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 10px; }
+.swatches button { width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--line); padding: 0; }
+.swatches button.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,255,255,.25); }
+
+.logo-row { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
+.frame-prev.small { width: 160px; height: 100px; flex: none; }
+.frame-btns.col { flex-direction: column; margin: 0; }
+.frame-btns.col .btn { flex: none; }
+.inline { display: flex; gap: 10px; margin-top: 6px; }
+.inline input { flex: 1; margin-top: 0 !important; }
+.settings-body input[type=password] {
+  display: block; width: 100%; padding: 14px; font-size: 18px; border-radius: 12px;
+  border: 2px solid var(--line); background: var(--bg); color: var(--text);
+}
+.settings-body details { margin: 6px 0 10px; color: var(--muted); }
+.settings-body summary { cursor: pointer; padding: 8px 0; }
+@media (orientation: portrait) {
+  .qr-box { justify-content: center; }
+}
