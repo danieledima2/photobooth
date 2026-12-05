@@ -30,7 +30,28 @@ Dal tablet apri questo indirizzo e installa il file:
 **Tieni premuto per 3 secondi l'angolo in alto a sinistra** dello schermo.
 Da lì cambi titolo, sottotitolo, secondi del conto alla rovescia, numero di foto della striscia, colore, cornici e codice PIN.
 
-## Cornici
+## Logo, cornice e striscia
+
+Dalle impostazioni puoi caricare il **logo** (meglio un PNG con sfondo trasparente) e scegliere posizione e grandezza,
+scegliere **spessore e colore della cornice**, la fascia in basso con titolo e data,
+e se la striscia è da **3 foto, 4 foto o a scelta degli ospiti**.
+
+## Dove salvare le foto
+
+In impostazioni → *Dove salvare le foto* → **Scegli cartella…** puoi indicare qualsiasi cartella del tablet o della scheda SD.
+
+## QR code per scaricare le foto
+
+Dopo ogni foto compare un QR code. Le foto vengono caricate nel repository
+[photobooth-foto](https://github.com/danieledima2/photobooth-foto) appena il tablet ha internet
+(durante l'evento il Wi-Fi è occupato dalla fotocamera, quindi di solito alla fine).
+Gli ospiti aprono il link quando vogliono: se la foto non è ancora online, la pagina li avvisa e la mostra appena arriva.
+
+Serve una **chiave GitHub** (token) da incollare una sola volta nelle impostazioni dell'app:
+GitHub → Settings → Developer settings → Personal access tokens → *Fine-grained tokens* → Generate new token,
+con accesso solo al repository *photobooth-foto* e permesso **Contents: Read and write**.
+
+## Cornici PNG personalizzate
 
 Nella cartella `modelli-cornici` ci sono i modelli con le misure giuste.
 La parte trasparente è dove va la foto; il resto (bianco, logo, scritte) si può modificare a piacere.
