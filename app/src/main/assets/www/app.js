@@ -18,7 +18,8 @@ const DEFAULTS = {
   border: 'thin',          // none | thin | medium | thick
   borderColor: '#ffffff',
   polaroid: true,
-  qr: false
+  qr: false,
+  retention: 24            // ore online prima della cancellazione automatica
 };
 let S = loadSettings();
 
@@ -248,15 +249,16 @@ async function session(n) {
     const canvas = n > 1 ? await composeStrip(shots) : await composeSingle(shots[0]);
     const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
     const id = S.qr ? randomId() : '';
+    const expiry = Math.floor(Date.now() / 1000) + Number(S.retention) * 3600;
     let saved = null;
     try {
-      const r = await fetch('/api/save' + (id ? '?id=' + id : ''), { method: 'POST', body: blob });
+      const r = await fetch('/api/save' + (id ? '?id=' + expiry + '-' + id : ''), { method: 'POST', body: blob });
       if (!r.ok) throw new Error();
       saved = await r.json();
     } catch (e) {
       saved = null;
     }
-    showResult(URL.createObjectURL(blob), saved, id);
+    showResult(URL.createObjectURL(blob), saved, id, expiry);
   } catch (e) {
     console.error(e);
     show('home');
@@ -447,15 +449,23 @@ function drawQR(canvas, text) {
 
 // ------------------------------------------------------------ risultato
 let resultTimer;
-function showResult(url, saved, id) {
+function expiryText(sec) {
+  const d = new Date(sec * 1000);
+  const day = d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  const time = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  return `${day} alle ${time}`;
+}
+
+function showResult(url, saved, id, expiry) {
   $('resultImg').src = url;
   $('savedText').textContent = saved ? 'Salvata sul tablet' : 'Attenzione: non salvata!';
   $('savedText').classList.toggle('bad', !saved);
   const showQr = !!(id && saved && saved.queued);
   $('qrBox').hidden = !showQr;
   if (showQr) {
-    drawQR($('qrCanvas'), viewerBase + '?f=' + id);
+    drawQR($('qrCanvas'), viewerBase + '?f=' + id + '&e=' + expiry);
     $('qrNote').textContent = queueInfo.online ? 'Pronta tra pochi istanti' : 'Sarà disponibile dopo l\'evento';
+    $('qrExpiry').textContent = `Online per ${S.retention} ore, fino a ${expiryText(expiry)}. Poi verrà cancellata.`;
   }
   show('result');
   const bar = $('autobackBar');
@@ -530,6 +540,7 @@ function fillSettingsForm() {
   $('sBorderColor').value = S.borderColor;
   $('sPolaroid').checked = !!S.polaroid;
   $('sQr').checked = !!S.qr;
+  $('sRetention').value = String(S.retention);
   renderSwatches();
   refreshPreviews();
   refreshFolder();
@@ -576,6 +587,7 @@ function bindSettings() {
   bind('sBorderColor', 'borderColor');
   bind('sPolaroid', 'polaroid', Boolean, 'checked');
   bind('sQr', 'qr', Boolean, 'checked');
+  bind('sRetention', 'retention', Number);
   $('sBorderColor').addEventListener('change', renderSwatches);
   $('sQr').addEventListener('change', () => {
     if (S.qr && !queueInfo.hasToken) toast('Ricordati di inserire la chiave GitHub qui sotto');

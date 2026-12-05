@@ -233,3 +233,5 @@ body.mirror #live { transform: scaleX(-1); }
 @media (orientation: portrait) {
   .qr-box { justify-content: center; }
 }
+
+.qr-box .expiry { display: block; margin-top: 6px; color: #b00020; font-weight: 600; font-size: 13px; line-height: 1.3; }

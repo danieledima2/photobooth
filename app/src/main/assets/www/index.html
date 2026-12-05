@@ -64,6 +64,7 @@
       <div>
         <strong>Inquadra per scaricarla</strong>
         <small id="qrNote">Sarà disponibile dopo l'evento</small>
+        <small id="qrExpiry" class="expiry"></small>
       </div>
     </div>
     <button class="btn primary" id="againBtn">Un'altra!</button>
@@ -190,6 +191,12 @@
 
       <h3>QR code per scaricare le foto</h3>
       <label class="check"><input type="checkbox" id="sQr"> Mostra il QR code dopo ogni foto</label>
+      <label>Per quanto tempo le foto restano online
+        <select id="sRetention">
+          <option value="24">24 ore, poi vengono cancellate</option>
+          <option value="48">48 ore, poi vengono cancellate</option>
+        </select>
+      </label>
       <div class="row">
         <div>
           <strong id="queueState">—</strong>
