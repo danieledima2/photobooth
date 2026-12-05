@@ -94,7 +94,8 @@ public class Uploader {
     // ---------------------------------------------------------------- coda
 
     public void enqueue(String id, byte[] jpeg) throws IOException {
-        if (!id.matches("[A-Za-z0-9]{6,40}")) throw new IOException("codice foto non valido");
+        // nome: <scadenza in secondi>-<codice casuale>
+        if (!id.matches("[0-9]{9,11}-[A-Za-z0-9]{6,40}")) throw new IOException("codice foto non valido");
         File f = new File(queueDir, id + ".jpg");
         try (FileOutputStream fos = new FileOutputStream(f)) {
             fos.write(jpeg);
@@ -148,6 +149,11 @@ public class Uploader {
         try {
             for (File f : files) {
                 String id = f.getName().replace(".jpg", "");
+                if (isExpired(id)) { // scaduta prima di poter essere caricata: non la pubblichiamo
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                    continue;
+                }
                 int code = upload(net, token, id, readFile(f));
                 if (code == 200 || code == 201 || code == 422) {
                     //noinspection ResultOfMethodCallIgnored
@@ -191,6 +197,15 @@ public class Uploader {
         int code = c.getResponseCode();
         c.disconnect();
         return code;
+    }
+
+    private static boolean isExpired(String id) {
+        try {
+            long exp = Long.parseLong(id.substring(0, id.indexOf('-')));
+            return System.currentTimeMillis() / 1000L > exp;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Una rete con internet vero (non il Wi-Fi della fotocamera). */
