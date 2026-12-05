@@ -23,6 +23,20 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Chiave di firma fissa (creata solo la prima volta)
+        run: |
+          if [ ! -f app/photobooth.keystore ]; then
+            keytool -genkeypair -keystore app/photobooth.keystore -storetype PKCS12 \
+              -alias photobooth -storepass photobooth -keypass photobooth \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Photobooth, O=Daniele Di Mambro, C=IT"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app/photobooth.keystore
+            git commit -m "Aggiungi chiave di firma fissa"
+            git push
+          fi
+
       - name: Compila l'app
         run: gradle assembleDebug --no-daemon
 
